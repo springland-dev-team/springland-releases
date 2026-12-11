@@ -53,7 +53,7 @@
 <body>
 <main>
   <h1>Приложение Springland</h1>
-  <p class="version" id="version">Загрузка сведений о версии…</p>
+  <p class="version" id="version">Введите код доступа для скачивания сборки.</p>
   <form id="form" autocomplete="off">
     <label for="code">Код доступа</label>
     <input id="code" inputmode="text" autocapitalize="characters" spellcheck="false"
@@ -66,29 +66,25 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const enc = new TextEncoder();
+const UNLOCK_URL = "https://springland-dl.springland.workers.dev/unlock";
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-let manifest;
+const CHANNEL_LABELS = {
+  prod: "",
+  test: "Тестовая сборка",
+  debug: "Отладочная сборка",
+};
 const ERRORS = {
   bad_code: "Неверный код. Проверьте его и попробуйте ещё раз.",
   revoked: "Этот код отозван. Попросите у руководителя новый.",
   expired: "Срок действия кода истёк. Попросите у руководителя новый.",
   used: "Одноразовый код уже использован. Попросите у руководителя новый.",
+  no_build: "Для этого канала сборка ещё не выложена.",
 };
 
 function status(text, kind) {
   $("status").textContent = text;
   $("status").className = "status" + (kind ? " " + kind : "");
-}
-
-async function loadMeta() {
-  try {
-    manifest = await fetch("manifest.json", { cache: "no-store" }).then((r) => r.json());
-    $("version").textContent = `Версия ${manifest.version} «${manifest.word}», ${(manifest.size / 1048576).toFixed(1)} МБ`;
-  } catch (e) {
-    $("version").textContent = "Не удалось загрузить сведения о версии. Проверьте интернет и обновите страницу.";
-  }
 }
 
 async function download(url, total) {
@@ -97,6 +93,7 @@ async function download(url, total) {
   const reader = resp.body.getReader();
   const chunks = []; let got = 0;
   $("bar").style.display = "block";
+  $("fill").style.width = "0%";
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -110,7 +107,6 @@ async function download(url, total) {
 
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  if (!manifest) { status("Сведения о версии не загружены. Обновите страницу.", "error"); return; }
   const code = $("code").value.replace(/[^0-9a-z]/gi, "").toUpperCase();
   if (code.length < 12) { status("Код состоит из 12 букв и цифр, например H38T-48HG-F81L.", "error"); return; }
   $("go").disabled = true;
@@ -118,7 +114,7 @@ $("form").addEventListener("submit", async (ev) => {
     status("Проверяю код…");
     let resp;
     try {
-      resp = await fetch(manifest.unlock, {
+      resp = await fetch(UNLOCK_URL, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
       });
     } catch (e) { throw new Error("http"); }
@@ -127,9 +123,25 @@ $("form").addEventListener("submit", async (ev) => {
       status(ERRORS[answer.error] || "Не удалось проверить код. Попробуйте ещё раз.", "error");
       return;
     }
+
+    const channel = answer.channel || "prod";
+    const basePath = `channels/${encodeURIComponent(channel)}/`;
+    status("Загружаю сведения о сборке…");
+    let manifest;
+    try {
+      const mResp = await fetch(basePath + "manifest.json", { cache: "no-store" });
+      if (!mResp.ok) throw new Error("http");
+      manifest = await mResp.json();
+    } catch (e) {
+      throw new Error("http");
+    }
+
+    const chLabel = CHANNEL_LABELS[channel] ? ` (${CHANNEL_LABELS[channel]})` : "";
+    $("version").textContent = `Версия ${manifest.version} «${manifest.word}»${chLabel}, ${(manifest.size / 1048576).toFixed(1)} МБ`;
+
     const key = await crypto.subtle.importKey("raw", b64(answer.key), "AES-GCM", false, ["decrypt"]);
     status("Скачиваю…");
-    const blob = await download(manifest.file, manifest.size + 28);
+    const blob = await download(basePath + manifest.file, manifest.size + 28);
     status("Расшифровываю…");
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.slice(0, 12) }, key, blob.slice(12));
     if (hex(await crypto.subtle.digest("SHA-256", plain)) !== manifest.sha256) throw new Error("hash");
@@ -146,7 +158,6 @@ $("form").addEventListener("submit", async (ev) => {
     $("go").disabled = false;
   }
 });
-loadMeta();
 </script>
 </body>
 </html>

@@ -1,0 +1,10 @@
+{
+ "channel": "test",
+ "version": "2.10.0",
+ "word": "Абрикос янтарный",
+ "filename": "springland-app-2-10-0-apricot.apk",
+ "size": 59737969,
+ "sha256": "e6ff2ff71866da3659ff3ddc4aee080a8f0b1fd34cbde4ab4b101d41b4814179",
+ "file": "app.bin",
+ "unlock": "https://springland-dl.springland.workers.dev/unlock"
+}
